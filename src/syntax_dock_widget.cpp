@@ -2441,9 +2441,20 @@ void SyntaxDockWidget::updateDedicatedSyntaxTabs(int picIndex, const std::option
         std::vector<std::vector<const sqa::EntropySymbol*>> coeffBlocks;
         std::vector<const sqa::EntropySymbol*>* curBlock = nullptr;
 
+        bool inScanRegionX = false;
         for(const auto* sym : cuSymbols) {
             const std::string& name = sym->name;
-            if(name == "scan_region_x" || (name == "coeff_run" && (!curBlock || !curBlock->empty()))) {
+            if(name == "scan_region_x") {
+                if(!inScanRegionX) {
+                    coeffBlocks.emplace_back();
+                    curBlock = &coeffBlocks.back();
+                    inScanRegionX = true;
+                }
+                curBlock->push_back(sym);
+                continue;
+            }
+            inScanRegionX = false;
+            if(name == "coeff_run" && (!curBlock || !curBlock->empty())) {
                 coeffBlocks.emplace_back();
                 curBlock = &coeffBlocks.back();
                 curBlock->push_back(sym);
@@ -2853,9 +2864,20 @@ void SyntaxDockWidget::updateDedicatedSyntaxTabs(int picIndex, const std::option
                     std::vector<const sqa::EntropySymbol*> clCrHeaderSymbols;
                     std::vector<std::vector<const sqa::EntropySymbol*>> clCoeffBlocks;
                     std::vector<const sqa::EntropySymbol*>* curClBlock = nullptr;
+                    bool inScanRegionX = false;
                     for(const auto* sym : chromaLeafSymbols) {
                         const std::string& name = sym->name;
-                        if(name == "scan_region_x" || (name == "coeff_run" && (!curClBlock || !curClBlock->empty()))) {
+                        if(name == "scan_region_x") {
+                            if(!inScanRegionX) {
+                                clCoeffBlocks.emplace_back();
+                                curClBlock = &clCoeffBlocks.back();
+                                inScanRegionX = true;
+                            }
+                            curClBlock->push_back(sym);
+                            continue;
+                        }
+                        inScanRegionX = false;
+                        if(name == "coeff_run" && (!curClBlock || !curClBlock->empty())) {
                             clCoeffBlocks.emplace_back();
                             curClBlock = &clCoeffBlocks.back();
                             curClBlock->push_back(sym);
