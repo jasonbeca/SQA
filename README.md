@@ -16,6 +16,14 @@ Native C++20 / Qt 6 SVAC3 bitstream analyzer and independent decoder.
 
 ![Inter MV Details](docs/screenshots/15_main_inter_mv_details.png)
 
+### B-Frame Forward/Backward MV (`examples/BasketballDrill_832x480_50_f10_allon.bin`, Frame 2 / POC 2)
+
+![B-Frame Bi-Directional MV](docs/screenshots/16_main_b_frame_bi_mv.png)
+
+### Right-Click B-Frame Ref Block Details (L0 / L1, CU 32,320)
+
+![B-Frame L0/L1 Ref Details](docs/screenshots/17_main_b_frame_ref_details.png)
+
 ### Right-Click Intra Prediction Details
 
 ![Prediction Details](docs/screenshots/09_main_prediction_details.png)
@@ -24,12 +32,16 @@ Native C++20 / Qt 6 SVAC3 bitstream analyzer and independent decoder.
 
 ![Transform Details](docs/screenshots/11_main_transform_details.png)
 
-## Example Bitstream
+## Example Bitstreams
 
-An example SVAC3 bitstream is included at `examples/esao.bin` (128x128, 2 pictures: I + P with ESAO enabled):
+Two example SVAC3 bitstreams are included under `examples/`:
+
+- `examples/esao.bin` — 128x128, 2 pictures (I + P with ESAO enabled)
+- `examples/BasketballDrill_832x480_50_f10_allon.bin` — 832x480, 10 pictures (I/P/B sequence with bi-directional MV and advanced coding tools enabled)
 
 ```bash
 ./build/sqa examples/esao.bin
+./build/sqa examples/BasketballDrill_832x480_50_f10_allon.bin
 ```
 
 ## Features
