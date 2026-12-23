@@ -17,7 +17,8 @@
 param(
     [string]$BuildType = "Release",
     [switch]$SkipBuild,
-    [switch]$WithNSIS
+    [switch]$WithNSIS,
+    [string]$UCRT64Dir = "C:\msys64\ucrt64"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,9 +27,10 @@ $ErrorActionPreference = 'Stop'
 $ProjectRoot   = (Get-Item $PSScriptRoot).Parent.Parent.FullName
 $BuildDir      = Join-Path $ProjectRoot "build-release"
 $StageDir      = Join-Path $ProjectRoot "install\windows\staging\SQA"
-$Cmake         = "C:/msys64/ucrt64/bin/cmake.exe"
-$WinDeployQt   = "C:/msys64/ucrt64/bin/windeployqt6.exe"
-$UCRT64Bin     = "C:\msys64\ucrt64\bin"
+$UCRT64DirCmake = $UCRT64Dir.Replace('\', '/')
+$Cmake         = "$UCRT64DirCmake/bin/cmake.exe"
+$WinDeployQt   = "$UCRT64DirCmake/bin/windeployqt6.exe"
+$UCRT64Bin     = Join-Path $UCRT64Dir "bin"
 $env:PATH      = "$UCRT64Bin;$env:PATH"
 $VersionFile   = Join-Path $ProjectRoot "CMakeLists.txt"
 
@@ -51,7 +53,7 @@ if (-not $SkipBuild) {
         "-DCMAKE_BUILD_TYPE=$BuildType" `
         "-DCMAKE_CXX_COMPILER=$UCRT64Bin\g++.exe" `
         "-DCMAKE_MAKE_PROGRAM=$UCRT64Bin\ninja.exe" `
-        "-DCMAKE_PREFIX_PATH=C:\msys64\ucrt64" `
+        "-DCMAKE_PREFIX_PATH=$UCRT64Dir" `
         "-DBUILD_TESTING=OFF"
     if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
 

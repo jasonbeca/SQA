@@ -1,0 +1,173 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create/update (e.g. v1.2.3). Leave empty to derive from CMakeLists.txt.'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  meta:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: ver
+        shell: bash
+        run: |
+          VERSION=$(grep -oP 'project\(SQA\s+VERSION\s+\K[0-9]+\.[0-9]+\.[0-9]+' CMakeLists.txt)
+          if [ -z "$VERSION" ]; then
+            echo "Failed to parse version from CMakeLists.txt" >&2
+            exit 1
+          fi
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="v${VERSION}"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved version=${VERSION}, tag=${TAG}"
+
+  build-linux-ubuntu2404:
+    needs: meta
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ qt6-base-dev libgl1-mesa-dev dpkg-dev file binutils
+
+      - name: Build Ubuntu 24.04 packages (.deb and .bin)
+        run: |
+          chmod +x install/linux/build-installer.sh
+          bash install/linux/build-installer.sh
+
+      - name: Verify Linux packages
+        run: |
+          VERSION="${{ needs.meta.outputs.version }}"
+          ls -lh install/linux/
+          dpkg-deb --info "install/linux/sqa_${VERSION}_x86_64.deb"
+          dpkg-deb --contents "install/linux/sqa_${VERSION}_x86_64.deb"
+          test -f "install/linux/SQA-${VERSION}-linux-x86_64.bin"
+          # Also provide a clearly labeled Ubuntu 24.04 filename copy? Keep canonical names per install/README.md
+          mkdir -p dist-linux
+          cp "install/linux/sqa_${VERSION}_x86_64.deb" dist-linux/
+          cp "install/linux/SQA-${VERSION}-linux-x86_64.bin" dist-linux/
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-ubuntu2404-packages
+          path: dist-linux/*
+          if-no-files-found: error
+
+  build-windows:
+    needs: meta
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSYS2 UCRT64 toolchain and Qt6
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-nsis
+
+      - name: Build Windows packages (.zip and -setup.exe)
+        shell: powershell
+        run: |
+          $ucrt64 = Join-Path "${{ steps.msys2.outputs.msys2-location }}" "ucrt64"
+          powershell -ExecutionPolicy Bypass -File install\windows\build-installer.ps1 -WithNSIS -UCRT64Dir "$ucrt64"
+
+      - name: Verify Windows packages
+        shell: powershell
+        run: |
+          $v = "${{ needs.meta.outputs.version }}"
+          $zip = "install\windows\SQA-$v-win64.zip"
+          $exe = "install\windows\SQA-$v-win64-setup.exe"
+          if (-not (Test-Path $zip)) { throw "Missing $zip" }
+          if (-not (Test-Path $exe)) { throw "Missing $exe" }
+          New-Item -ItemType Directory -Path dist-windows -Force | Out-Null
+          Copy-Item $zip, $exe -Destination dist-windows\
+          Get-ChildItem dist-windows\ | Format-Table Name, Length
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-packages
+          path: dist-windows/*
+          if-no-files-found: error
+
+  release:
+    needs: [meta, build-linux-ubuntu2404, build-windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Prepare release notes and checksums
+        shell: bash
+        run: |
+          VERSION="${{ needs.meta.outputs.version }}"
+          ls -lh release-assets/
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          python3 - <<'PY' > release_notes.md
+          import os, re
+          version = "${{ needs.meta.outputs.version }}"
+          rn_path = "install/RELEASE_NOTES.md"
+          section = ""
+          if os.path.exists(rn_path):
+              text = open(rn_path, encoding="utf-8").read()
+              m = re.search(rf"(##\s+{re.escape(version)}\b.*?)(?=\n---\n|\n##\s+|\Z)", text, re.S)
+              if m:
+                  section = m.group(1).strip()
+          print(f"# SQA v{version}\n")
+          if section:
+              print(section + "\n")
+          print("## Assets\n")
+          print(f"- **Windows x64 Installer**: `SQA-{version}-win64-setup.exe`")
+          print(f"- **Windows x64 Portable**: `SQA-{version}-win64.zip`")
+          print(f"- **Linux Ubuntu 24.04 LTS (.deb)**: `sqa_{version}_x86_64.deb` (`sudo dpkg -i sqa_{version}_x86_64.deb && sudo apt-get -f install`)")
+          print(f"- **Linux Self-Extracting (.bin)**: `SQA-{version}-linux-x86_64.bin` (`chmod +x SQA-{version}-linux-x86_64.bin && sudo ./SQA-{version}-linux-x86_64.bin`)")
+          print(f"- **Checksums**: `SHA256SUMS.txt`")
+          PY
+          cat release_notes.md
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.meta.outputs.tag }}
+          name: SQA ${{ needs.meta.outputs.tag }}
+          body_path: release_notes.md
+          files: release-assets/*
+          draft: false
+          prerelease: false
